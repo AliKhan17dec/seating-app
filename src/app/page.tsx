@@ -1,65 +1,187 @@
-import Image from "next/image";
+/**
+ * Home Page - Interactive Event Seating Map
+ * Main application page that orchestrates all components
+ * 
+ * LAYOUT:
+ * - Desktop: Side-by-side layout (map on left, details on right)
+ * - Mobile: Stacked vertical layout
+ * 
+ * STATE MANAGEMENT:
+ * - Loads venue data from /public/venue.json
+ * - Manages seat selection with localStorage persistence
+ * - Tracks focused seat for detail display
+ */
+
+"use client";
+
+import { useEffect, useState, useCallback, useMemo } from "react";
+import { Venue, SeatWithContext } from "@/types/venue";
+import { SeatingMap } from "@/components/SeatingMap";
+import { SeatDetails } from "@/components/SeatDetails";
+import { SelectedSeatsSummary } from "@/components/SelectedSeatsSummary";
+import { useSeatSelection } from "@/hooks/useSeatSelection";
 
 export default function Home() {
+  const [venue, setVenue] = useState<Venue | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [focusedSeat, setFocusedSeat] = useState<SeatWithContext | null>(null);
+
+  /**
+   * Flatten all seats with context for the selection hook
+   * Memoized to maintain stable reference
+   */
+  const allSeatsWithContext: SeatWithContext[] = useMemo(
+    () =>
+      venue
+        ? venue.sections.flatMap((section) =>
+          section.rows.flatMap((row) =>
+            row.seats.map((seat) => ({
+              ...seat,
+              sectionId: section.id,
+              sectionLabel: section.label,
+              rowIndex: row.index,
+            }))
+          )
+        )
+        : [],
+    [venue]
+  );
+
+  /**
+   * Initialize seat selection hook
+   */
+  const {
+    selectedSeats,
+    canSelect,
+    toggleSeat,
+    clearSelection,
+    selectedSeatsWithContext,
+  } = useSeatSelection(allSeatsWithContext);
+
+  /**
+   * Load venue data on mount
+   */
+  useEffect(() => {
+    const loadVenue = async () => {
+      try {
+        setLoading(true);
+        const response = await fetch("/venue.json");
+        if (!response.ok) {
+          throw new Error("Failed to load venue data");
+        }
+        const data: Venue = await response.json();
+        setVenue(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unknown error");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadVenue();
+  }, []);
+
+  /**
+   * Handle seat click
+   */
+  const handleSeatClick = useCallback(
+    (seat: SeatWithContext) => {
+      toggleSeat(seat);
+      setFocusedSeat(seat);
+    },
+    [toggleSeat]
+  );
+
+  /**
+   * Handle seat focus (for keyboard navigation)
+   */
+  const handleSeatFocus = useCallback((seat: SeatWithContext) => {
+    setFocusedSeat(seat);
+  }, []);
+
+  /**
+   * Loading state
+   */
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Loading venue...</p>
+        </div>
+      </div>
+    );
+  }
+
+  /**
+   * Error state
+   */
+  if (error || !venue) {
+    return (
+      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+        <div className="bg-white rounded-lg shadow-md p-8 max-w-md">
+          <h1 className="text-2xl font-bold text-red-600 mb-4">Error</h1>
+          <p className="text-gray-700">{error || "Failed to load venue data"}</p>
+        </div>
+      </div>
+    );
+  }
+
+  /**
+   * Main application
+   */
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div className="min-h-screen bg-gray-100">
+      {/* Header */}
+      <header className="bg-white shadow-sm border-b border-gray-200">
+        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
+          <h1 className="text-2xl font-bold text-gray-900">
+            Interactive Event Seating Map
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-sm text-gray-600 mt-1">
+            Select up to 8 seats for your event
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column - Seating Map (takes 2 columns on desktop) */}
+          <div className="lg:col-span-2">
+            <SeatingMap
+              venue={venue}
+              selectedSeats={selectedSeats}
+              canSelect={canSelect}
+              onSeatClick={handleSeatClick}
+              onSeatFocus={handleSeatFocus}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          </div>
+
+          {/* Right Column - Seat Details & Summary (stacks on mobile) */}
+          <div className="space-y-6">
+            {/* Seat Details */}
+            <SeatDetails seat={focusedSeat} />
+
+            {/* Selected Seats Summary */}
+            <SelectedSeatsSummary
+              selectedSeats={selectedSeatsWithContext}
+              onRemoveSeat={toggleSeat}
+              onClearAll={clearSelection}
+            />
+          </div>
         </div>
       </main>
+
+      {/* Footer */}
+      <footer className="bg-white border-t border-gray-200 mt-12">
+        <div className="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+          <p className="text-center text-sm text-gray-500">
+            Built with Next.js 14, TypeScript, and Tailwind CSS
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
